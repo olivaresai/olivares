@@ -814,5 +814,63 @@ class ReviewedBindings(unittest.TestCase):
                         reviewed_migrations={'core/plan/example': ((old, new),)})
 
 
+class ExportedTreeRenderedPlans(unittest.TestCase):
+    """The public tree stores the unexported tree's rendering; the export rewrites SQL comment text."""
+
+    STORED = {
+        'module/eventing/1': 'a' * 64,                         # file migration, comment rewritten by the export
+        'module/sessions/24': 'b' * 64,                        # file migration, comment rewritten by the export
+        'module/sessions/7': 'c' * 64,                         # file migration, untouched by the export
+        'module/sessions/24:transition:work.guard': 'd' * 64,  # rendered from Go
+        'runner/schema_migrations_ratelimit/1': 'e' * 64,      # rendered from Go
+        'module/finops/1': 'f' * 64,                           # a module this tree does not hold
+    }
+
+    def plans(self, *, exported, live):
+        spec = importlib.util.spec_from_file_location('migration_hashes', ROOT / 'scripts/check-migration-hashes.py')
+        gate = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(gate)
+        engine = {'core': {'core/1': '1' * 64}, 'modules': live}
+        migplan = subprocess.CompletedProcess([], 0, stderr='', stdout=json.dumps(
+            {'sqlite': engine, 'postgres': engine, 'mig_namespaces': ['eventing', 'sessions']}))
+
+        def stored(sha, rel_path, *, required):
+            return dict(self.STORED) if 'module-migration-plans' in rel_path else {'core/1': '1' * 64}
+
+        with mock.patch.object(gate, 'is_exported_community', return_value=exported), \
+                mock.patch.object(gate, 'read_git_json_blob', side_effect=stored), \
+                mock.patch.object(gate.subprocess, 'run', return_value=migplan):
+            return gate.rendered_plan_hashes('0' * 40)
+
+    def test_an_exported_tree_does_not_compare_stored_file_migration_fingerprints(self):
+        live = dict(self.STORED, **{'module/eventing/1': '9' * 64, 'module/sessions/24': '8' * 64})
+        del live['module/finops/1']
+        old, new, uncompared = self.plans(exported=True, live=live)
+        self.assertEqual(uncompared, 6, 'three file migrations on each engine')
+        for engine in ('sqlite', 'postgres'):
+            for key in ('module/eventing/1', 'module/sessions/24', 'module/sessions/7', 'module/finops/1'):
+                self.assertNotIn(f'{key} ({engine})', old)
+            for key in ('module/sessions/24:transition:work.guard', 'runner/schema_migrations_ratelimit/1',
+                        'core/1'):
+                self.assertEqual(old[f'{key} ({engine})'], new[f'{key} ({engine})'])
+        self.assertEqual([key for key, digest in old.items() if new.get(key) != digest], [])
+
+    def test_an_exported_tree_still_compares_what_go_renders(self):
+        for key in ('module/sessions/24:transition:work.guard', 'runner/schema_migrations_ratelimit/1'):
+            with self.subTest(key=key):
+                live = dict(self.STORED, **{key: '7' * 64})
+                old, new, _ = self.plans(exported=True, live=live)
+                self.assertEqual(sorted(k for k, digest in old.items() if new.get(k) != digest),
+                                 [f'{key} (postgres)', f'{key} (sqlite)'])
+
+    def test_the_unexported_tree_compares_every_stored_fingerprint(self):
+        live = dict(self.STORED, **{'module/eventing/1': '9' * 64})
+        old, new, uncompared = self.plans(exported=False, live=live)
+        self.assertEqual(uncompared, 0)
+        self.assertEqual(sorted(k for k, digest in old.items() if new.get(k) != digest),
+                         ['module/eventing/1 (postgres)', 'module/eventing/1 (sqlite)'])
+        self.assertIn('module/finops/1 (sqlite)', old)
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -31,6 +31,13 @@ COMPRESSION_WRAPPERS = ('.gz', '.gzip', '.tgz', '.xz', '.zst', '.zstd')
 ROOT = Path(__file__).resolve().parents[1]
 # .goreleaser.yaml checksum.extra_files globs these in the working directory, not in dist/.
 RELEASE_EVIDENCE = ('release-commit.txt', 'release-build-context.json')
+# The Go toolchain stamps the commit it builds from into every program (vcs.revision). gitleaks reports those 40
+# hex under this rule wherever the same build information names a module whose path holds the rule's keyword. No
+# pin can carry the value: it is the commit that contains the pin file, and for a release the tag's own commit.
+COMMIT_STAMP_RULE = 'sourcegraph-access-token'
+COMMIT_STAMP_ROLES = ('engine binary olivares', 'engine binary olivares-fips')
+# A program carries its build information twice, and the engine embeds the first-party connector programs.
+COMMIT_STAMPS_PER_MEMBER = 64
 
 
 def pinned_exemptions():
@@ -91,6 +98,23 @@ def sources_unchanged(sources, cache):
     return True
 
 
+def checkout_commit():
+    """The commit this checkout is at; None unless ROOT is the top of a git checkout that says so itself."""
+    # Ambient git variables (a hook exports GIT_DIR from a linked worktree) would answer for another repository.
+    env = {key: value for key, value in os.environ.items() if not key.startswith('GIT_')}
+
+    def git(*args):
+        return subprocess.run(['git', *args], cwd=ROOT, env=env, capture_output=True, text=True,
+                              check=True, timeout=10).stdout.strip()
+    try:
+        if Path(git('rev-parse', '--show-toplevel')).resolve(strict=True) != ROOT:
+            return None
+        commit = git('rev-parse', '--verify', 'HEAD^{commit}')
+    except Exception:
+        return None
+    return commit if re.fullmatch(r'[0-9a-f]{40}', commit) else None
+
+
 def member_role(origin):
     # Only the measured executable paths share a role. The outer archive name
     # and its release version never participate in an exemption lookup.
@@ -105,17 +129,27 @@ def member_role(origin):
 
 def unexempted_findings(findings, locations):
     pins = pinned_exemptions()
+    commit = checkout_commit()
+    stamp = hashlib.sha256(commit.encode()).hexdigest() if commit else None
     source_cache = {}
     occurrences = {}
     blocked = []
     for finding in findings:
         origin = locations[finding['FileSHA256']]
         key = (origin, finding['RuleID'], finding['MatchSHA256'])
+        decoded = any(tag.startswith('decoded') for tag in finding.get('Tags', []))
+        # The one value accepted without a pin: this checkout's own commit, whole, in an engine binary.
+        if (stamp and finding['RuleID'] == COMMIT_STAMP_RULE and not decoded
+                and finding['MatchSHA256'] == stamp and finding['SecretSHA256'] == stamp
+                and member_role(origin) in COMMIT_STAMP_ROLES
+                and occurrences.get(key, 0) < COMMIT_STAMPS_PER_MEMBER):
+            occurrences[key] = occurrences.get(key, 0) + 1
+            continue
         candidates = [row for row in pins if row['rule'] == finding['RuleID']
                       and row['member_role'] == member_role(origin)]
         accepted = next((row for row in candidates if row['match_sha256'] == finding['MatchSHA256']
                          and occurrences.get(key, 0) < row['max_occurrences_per_member']
-                         and not any(tag.startswith('decoded') for tag in finding.get('Tags', []))
+                         and not decoded
                          and sources_unchanged(row['sources'], source_cache)), None)
         if accepted is None:
             blocked.append(finding)
@@ -415,7 +449,7 @@ def scan(paths, copied=None):
             return 1
         if result.returncode and not findings:
             raise ValueError('scanner failed without a finding')
-        print(f'artifact-secrets: PASS ({len(paths)} built files; {len(findings)} pinned findings)')
+        print(f'artifact-secrets: PASS ({len(paths)} built files; {len(findings)} pinned findings or commit stamps)')
         return 0
 
 
