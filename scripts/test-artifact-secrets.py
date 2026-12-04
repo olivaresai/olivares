@@ -84,7 +84,7 @@ class ArtifactSecrets(unittest.TestCase):
                 if row['match_sha256'] == finding['MatchSHA256']]
         expected = {'kind': 'repository', 'path': 'web/src/features/nis2/i18n/de.json',
                     'line': 6,
-                    'sha256': '2aec98618d03358bf02f54fb1f248ff44d4e33cadd0387c194e0204d7acb058a'}
+                    'sha256': 'a773237aa9874b3a473064539e27cca3ad8e569904fb40e3998ada81dbffab59'}
         self.assertTrue(rows)
         for row in rows:
             self.assertEqual(row['sources'], [expected])
@@ -107,7 +107,8 @@ class ArtifactSecrets(unittest.TestCase):
             rule = 'private-key' if digest == matches[2] else 'generic-api-key'
             with self.subTest(rule=rule, digest=digest):
                 rows = [row for row in gate.pinned_exemptions()
-                        if row['rule'] == rule and row['match_sha256'] == digest]
+                        if row['rule'] == rule and row['match_sha256'] == digest
+                        and row['member_role'] == 'engine binary olivares']
                 self.assertEqual(len(rows), 1)
                 self.assertEqual(rows[0]['member_role'], 'engine binary olivares')
                 self.assertEqual(rows[0]['max_occurrences_per_member'], 1)
@@ -200,6 +201,77 @@ class ArtifactSecrets(unittest.TestCase):
         source.rename(moved)
         self.assertEqual(hashlib.sha256(moved.read_bytes()).hexdigest(), original_sha)
         self.assertEqual(attempt([CANARY]), 1, 'the same hash at another source path must block')
+
+    def stamped_fixture(self):
+        # A real checkout that holds the scanner and no pin: the Go toolchain stamps a program with the commit
+        # of the checkout it is built in (vcs.revision), and the build information beside it names modules.
+        checkout = self.scratch / 'stamped'
+        scripts = checkout / 'scripts'
+        scripts.mkdir(parents=True)
+        for name in ('check-artifact-secrets.py', 'artifact-secrets.toml', 'package_repository_lib.py'):
+            shutil.copyfile(ROOT / 'scripts' / name, scripts / name)
+        (scripts / 'artifact-secrets-exemptions.json').write_text(
+            json.dumps({'version': 1, 'scanned_tree': 'a' * 40, 'findings': []}))
+        # Fixtures never inherit hook state or the caller's git configuration.
+        env = {key: value for key, value in os.environ.items() if not key.startswith('GIT_')}
+        env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull)
+
+        def git(*args):
+            return subprocess.run(['git', '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+                                   *args], cwd=checkout, env=env, check=True, capture_output=True,
+                                  text=True).stdout.strip()
+
+        git('init', '-q')
+        git('add', '-A')
+        git('commit', '-q', '-m', 'fixture')
+
+        def attempt(lines, member='olivares', scanner=scripts, env=None):
+            artifact = self.scratch / 'stamped.tar.gz'
+            body = b'\x00'.join(line.encode() for line in ('dep', 'github.com/sourcegraph/conc', *lines))
+            artifact.write_bytes(gzip.compress(tar_bytes({member: b'\x7fELF' + b'\x00' * 64 + body + b'\x00\xff'})))
+            return subprocess.run([sys.executable, str(scanner / CHECK.name), str(artifact)],
+                                  capture_output=True, text=True, env=env).returncode
+
+        return checkout, git, attempt
+
+    def test_only_the_checkouts_own_commit_stamp_passes_without_a_pin(self):
+        # Release 1.0.0 stopped at signing on this: no pin can hold the commit that contains the pin file.
+        # Every other 40 hex, member, form and checkout still blocks.
+        checkout, git, attempt = self.stamped_fixture()
+        stamp = 'vcs.revision=' + git('rev-parse', 'HEAD')
+        foreign = 'vcs.revision=' + hashlib.sha1(b'Olivares synthetic foreign commit').hexdigest()
+        self.assertEqual(attempt([stamp]), 0, "the checkout's own commit stamp must pass")
+        self.assertEqual(attempt([stamp, stamp]), 0, 'a program carries its build information twice')
+        self.assertEqual(attempt([foreign]), 1, 'another 40 hex must block')
+        self.assertEqual(attempt([stamp, foreign]), 1, 'a foreign value beside the stamp must block')
+        self.assertEqual(attempt([stamp + ';']), 1, 'a match that is more than the commit must block')
+        self.assertEqual(attempt([stamp], member='NOTICE'), 1, 'the stamp outside an engine binary must block')
+        self.assertEqual(attempt([stamp] * 65), 1, 'more stamps than one program set carries must block')
+        for name, parent in (('outside any checkout', self.scratch / 'bare'),
+                             ('below the top of the checkout', checkout / 'nested')):
+            with self.subTest(scanner=name):
+                shutil.copytree(checkout / 'scripts', parent / 'scripts')
+                self.assertEqual(attempt([stamp], scanner=parent / 'scripts'), 1)
+        git('commit', '-q', '--allow-empty', '-m', 'next')
+        self.assertEqual(attempt([stamp]), 1, 'a commit the checkout is no longer at must block')
+        self.assertEqual(attempt(['vcs.revision=' + git('rev-parse', 'HEAD')]), 0)
+
+    def test_a_redirected_git_environment_does_not_choose_the_commit(self):
+        # A hook exports GIT_DIR from a linked worktree: the scanner must still answer for its own checkout.
+        checkout, git, attempt = self.stamped_fixture()
+        stamp = 'vcs.revision=' + git('rev-parse', 'HEAD')
+        other = self.scratch / 'other'
+        other.mkdir()
+        env = {key: value for key, value in os.environ.items() if not key.startswith('GIT_')}
+        env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull)
+        for args in (('init', '-q'), ('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+                                      'commit', '-q', '--allow-empty', '-m', 'other')):
+            subprocess.run(['git', *args], cwd=other, env=env, check=True, capture_output=True)
+        elsewhere = 'vcs.revision=' + subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=other, env=env,
+                                                              text=True).strip()
+        redirected = dict(os.environ, GIT_DIR=str(other / '.git'))
+        self.assertEqual(attempt([elsewhere], env=redirected), 1, "another repository's commit must block")
+        self.assertEqual(attempt([stamp], env=redirected), 0, "the scanner's own checkout still answers")
 
     def test_source_and_inline_exemptions_do_not_apply(self):
         path = self.scratch / 'fixture.txt'

@@ -141,6 +141,7 @@ def rendered_plan_hashes(sha):
 
     old_plans = {}
     new_plans = {}
+    uncompared = 0
     for eng in ('sqlite', 'postgres'):
         eng_live = live.get(eng) or {}
         live_core = eng_live.get('core') or {}
@@ -170,9 +171,17 @@ def rendered_plan_hashes(sha):
                 parts = key.split('/')
                 if len(parts) >= 3 and parts[1] not in mig_namespaces:
                     continue
+                # A file migration (module/<namespace>/<version>): the stored fingerprint is the unexported
+                # tree's rendering, and the export rewrites comment text in SQL files, so an exported tree
+                # renders the same statements under another fingerprint. Its immutability here is the file
+                # itself, compared with the baseline commit blob by blob in main(). Schema-trigger transitions
+                # and runners are rendered from Go and stay compared.
+                if len(parts) == 3 and parts[2].isdigit():
+                    uncompared += 1
+                    continue
             old_plans[f'{key} ({eng})'] = digest
 
-    return old_plans, new_plans
+    return old_plans, new_plans, uncompared
 
 
 def main():
@@ -229,8 +238,9 @@ def main():
                 and not (ROOT / 'modules' / Path(path).parts[1]).is_dir()
             )
         }
+    uncompared = 0
     if has_rendered_plan_tool():
-        old_rendered, new_rendered = rendered_plan_hashes(sha)
+        old_rendered, new_rendered, uncompared = rendered_plan_hashes(sha)
         old.update(old_rendered)
         new.update(new_rendered)
     else:
@@ -265,6 +275,9 @@ def main():
     if changed:
         return 1
     print(f'✓ {len(old)} migration content hashes immutable against {sha[:12]}')
+    if uncompared:
+        print(f'  exported tree: {uncompared} stored file-migration fingerprints not compared '
+              '(the export rewrites SQL comment text); their SQL files are compared blob by blob above')
     return 0
 
 
