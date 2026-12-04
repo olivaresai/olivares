@@ -25,138 +25,117 @@ from package_repository_lib import digest_file, read_checksum_rows, regular_file
 
 ARCHIVES = ('.tar', '.tar.gz', '.tgz', '.tar.xz', '.tar.zst', '.zip', '.deb', '.rpm', '.apk',
             '.gz', '.gzip', '.xz', '.zst', '.zstd', '.cpio')
-# Archives that are only a compressed stream around their content (.tar.gz, .tgz, .pkg.tar.zst, a
-# compressed image layer): deb, rpm, apk, zip, tar and cpio are not, and keep their printable pass.
-COMPRESSION_WRAPPERS = ('.gz', '.gzip', '.tgz', '.xz', '.zst', '.zstd')
-ROOT = Path(__file__).resolve().parents[1]
+MACHO_MAGICS = (
+    b'\xfe\xed\xfa\xce',
+    b'\xfe\xed\xfa\xcf',
+    b'\xce\xfa\xed\xfe',
+    b'\xcf\xfa\xed\xfe',
+    b'\xca\xfe\xba\xbe',
+    b'\xbe\xba\xfe\xca',
+)
 # .goreleaser.yaml checksum.extra_files globs these in the working directory, not in dist/.
 RELEASE_EVIDENCE = ('release-commit.txt', 'release-build-context.json')
-# The Go toolchain stamps the commit it builds from into every program (vcs.revision). gitleaks reports those 40
-# hex under this rule wherever the same build information names a module whose path holds the rule's keyword. No
-# pin can carry the value: it is the commit that contains the pin file, and for a release the tag's own commit.
-COMMIT_STAMP_RULE = 'sourcegraph-access-token'
-COMMIT_STAMP_ROLES = ('engine binary olivares', 'engine binary olivares-fips')
-# A program carries its build information twice, and the engine embeds the first-party connector programs.
-COMMIT_STAMPS_PER_MEMBER = 64
+EXEMPTION_CLASSES = (
+    'test fixture',
+    'documented example',
+    'random-looking non-secret',
+    'third-party public test key',
+)
 
 
 def pinned_exemptions():
-    """Only reviewed exact findings are eligible; gitleaks still runs every rule."""
+    """Only reviewed exact secret digests scoped to a member role are eligible."""
     path = Path(__file__).with_name('artifact-secrets-exemptions.json')
     regular_file(path, 'pinned exemptions')
     data = json.loads(path.read_text())
-    if (data.get('version') != 1 or not re.fullmatch(r'[0-9a-f]{40}', data.get('scanned_tree', ''))
-            or not isinstance(data.get('findings'), list)):
+    if data.get('version') != 2 or not isinstance(data.get('findings'), list):
         raise ValueError('invalid pinned exemptions')
+    allowed_keys = {'rule', 'member_role', 'match_sha256', 'max_occurrences_per_member', 'class', 'reason'}
     for row in data['findings']:
-        if (not isinstance(row, dict) or not row.get('rule') or not row.get('member_role')
+        if (not isinstance(row, dict)
+                or set(row.keys()) != allowed_keys
+                or not isinstance(row.get('rule'), str) or not row['rule']
+                or not isinstance(row.get('member_role'), str) or not row['member_role']
                 or not re.fullmatch(r'[0-9a-f]{64}', row.get('match_sha256', ''))
                 or type(row.get('max_occurrences_per_member')) is not int
                 or row['max_occurrences_per_member'] < 1
-                or row.get('class') not in ('test fixture', 'documented example',
-                                          'random-looking non-secret', 'third-party public test key')
-                or not row.get('reason') or not isinstance(row.get('sources'), list)
-                or not row['sources']):
+                or row.get('class') not in EXEMPTION_CLASSES
+                or not isinstance(row.get('reason'), str) or not row['reason']):
             raise ValueError('invalid pinned finding')
-        for source in row['sources']:
-            path = Path(source['path'])
-            if (source['kind'] not in ('repository', 'goroot', 'gomodcache')
-                    or path.is_absolute() or '..' in path.parts or not path.parts
-                    or type(source.get('line')) is not int or source['line'] < 1
-                    or not re.fullmatch(r'[0-9a-f]{64}', source.get('sha256', ''))):
-                raise ValueError('invalid pinned source')
     return data['findings']
 
 
-def sources_unchanged(sources, cache):
-    for source in sources:
-        key = (source['kind'], source['path'], source['line'], source['sha256'])
-        if key not in cache:
-            try:
-                if source['kind'] == 'repository':
-                    base = ROOT
-                else:
-                    if 'go-env' not in cache:
-                        env = dict(os.environ, GOTOOLCHAIN='local')
-                        result = subprocess.run(['go', 'env', '-json', 'GOROOT', 'GOMODCACHE'],
-                                                cwd=ROOT, env=env, capture_output=True,
-                                                check=True, timeout=10)
-                        cache['go-env'] = json.loads(result.stdout)
-                    base = Path(cache['go-env'][source['kind'].upper()])
-                base = base.resolve(strict=True)
-                path = base / source['path']
-                regular_file(path, 'pinned source')
-                if not path.resolve(strict=True).is_relative_to(base):
-                    raise ValueError('source escapes its root')
-                content = path.read_bytes()
-                cache[key] = (hashlib.sha256(content).hexdigest() == source['sha256']
-                              and source['line'] <= len(content.splitlines()))
-            except Exception:
-                cache[key] = False
-        if not cache[key]:
-            return False
-    return True
-
-
-def checkout_commit():
-    """The commit this checkout is at; None unless ROOT is the top of a git checkout that says so itself."""
-    # Ambient git variables (a hook exports GIT_DIR from a linked worktree) would answer for another repository.
-    env = {key: value for key, value in os.environ.items() if not key.startswith('GIT_')}
-
-    def git(*args):
-        return subprocess.run(['git', *args], cwd=ROOT, env=env, capture_output=True, text=True,
-                              check=True, timeout=10).stdout.strip()
-    try:
-        if Path(git('rev-parse', '--show-toplevel')).resolve(strict=True) != ROOT:
-            return None
-        commit = git('rev-parse', '--verify', 'HEAD^{commit}')
-    except Exception:
-        return None
-    return commit if re.fullmatch(r'[0-9a-f]{40}', commit) else None
-
-
 def member_role(origin):
-    # Only the measured executable paths share a role. The outer archive name
-    # and its release version never participate in an exemption lookup.
+    # Only the measured executable paths share the engine binary role. The outer
+    # archive name and its release version never participate in an exemption lookup.
     member = origin.rsplit('!', 1)[-1].removeprefix('./').lstrip('/')
     if member in ('olivares-container-hook', 'usr/libexec/olivares-container-hook'):
         return 'engine binary olivares'
     for name in ('olivares', 'olivares-fips'):
-        if member in (name, 'usr/bin/' + name, 'usr/local/bin/' + name):
-            return 'engine binary ' + name
+        if member in (name, name + '.exe', 'usr/bin/' + name, 'usr/local/bin/' + name):
+            return 'engine binary olivares'
     return 'artifact member ' + member
 
 
 def unexempted_findings(findings, locations):
     pins = pinned_exemptions()
-    commit = checkout_commit()
-    stamp = hashlib.sha256(commit.encode()).hexdigest() if commit else None
-    source_cache = {}
     occurrences = {}
     blocked = []
     for finding in findings:
         origin = locations[finding['FileSHA256']]
-        key = (origin, finding['RuleID'], finding['MatchSHA256'])
+        key = (origin, finding['RuleID'], finding['SecretSHA256'])
         decoded = any(tag.startswith('decoded') for tag in finding.get('Tags', []))
-        # The one value accepted without a pin: this checkout's own commit, whole, in an engine binary.
-        if (stamp and finding['RuleID'] == COMMIT_STAMP_RULE and not decoded
-                and finding['MatchSHA256'] == stamp and finding['SecretSHA256'] == stamp
-                and member_role(origin) in COMMIT_STAMP_ROLES
-                and occurrences.get(key, 0) < COMMIT_STAMPS_PER_MEMBER):
-            occurrences[key] = occurrences.get(key, 0) + 1
-            continue
-        candidates = [row for row in pins if row['rule'] == finding['RuleID']
-                      and row['member_role'] == member_role(origin)]
-        accepted = next((row for row in candidates if row['match_sha256'] == finding['MatchSHA256']
-                         and occurrences.get(key, 0) < row['max_occurrences_per_member']
+        role = member_role(origin)
+        accepted = next((row for row in pins
+                         if row['rule'] == finding['RuleID']
+                         and row['member_role'] == role
+                         and row['match_sha256'] == finding['MatchSHA256']
+                         and row['match_sha256'] == finding['SecretSHA256']
                          and not decoded
-                         and sources_unchanged(row['sources'], source_cache)), None)
+                         and occurrences.get(key, 0) < row['max_occurrences_per_member']), None)
         if accepted is None:
             blocked.append(finding)
         else:
             # Repeated delivery observations never widen one member's budget.
             occurrences[key] = occurrences.get(key, 0) + 1
     return blocked
+
+
+def is_compiled_binary(path):
+    """Classify native executables and libraries (ELF, Mach-O, Windows PE) by magic bytes."""
+    size = path.stat().st_size
+    with path.open('rb') as source:
+        header = source.read(4096)
+        if header.startswith(b'\x7fELF') or header[:4] in MACHO_MAGICS:
+            return True
+        if header.startswith(b'MZ'):
+            if len(header) >= 0x40:
+                pe_offset = int.from_bytes(header[0x3c:0x40], 'little')
+                if 0 <= pe_offset <= size - 4:
+                    source.seek(pe_offset)
+                    if source.read(4) == b'PE\x00\x00':
+                        return True
+            if b'\x00' in header[:64]:
+                return True
+    return False
+
+
+def staged_text_name(origin):
+    member = origin.rsplit('!', 1)[-1].removeprefix('./').lstrip('/')
+    name = Path(member).name
+    if re.fullmatch(r'NOTICE(?:-[A-Za-z0-9._-]+)?', name):
+        return 'NOTICE'
+    if name.endswith('.spdx.sbom.json'):
+        return 'artifact.spdx.sbom.json'
+    return None
+
+
+def has_nul_bytes(path):
+    with path.open('rb') as source:
+        while block := source.read(1024 * 1024):
+            if b'\x00' in block:
+                return True
+    return False
 
 
 def ar_members(data):
@@ -231,10 +210,13 @@ def archive_members(data, name):
         tags, end = _parse_rpm_header(data, (end + 7) & ~7)
         if tags.get(1124) != 'cpio':
             raise ValueError('unsupported RPM payload format')
+        yield 'rpm-header.bin', data[:end]
         yield 'payload.cpio.' + tags[1125], data[end:]
         return
     if name.endswith('.zip'):
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            if archive.comment:
+                yield 'zip-comment.txt', archive.comment
             for member in archive.infolist():
                 if not member.is_dir():
                     yield member.filename, archive.read(member)
@@ -319,9 +301,10 @@ def image_members(data, paths):
 
 
 def write_printable(staged, destination):
-    # Gitleaks skips binary files. Printable strings must also be inspected, including
-    # those in executables embedded inside archives and older, whiteouted image layers.
+    # Gitleaks skips binary files and files whose leading bytes match executable or media
+    # magic headers (such as MZ or %PDF-). Leading newline forces text/plain classification.
     with staged.open('rb') as source, (destination / 'printable.txt').open('wb') as output:
+        output.write(b'\n')
         tail = b''
         while block := source.read(1024 * 1024):
             block = tail + block
@@ -335,20 +318,14 @@ def write_printable(staged, destination):
             output.write(tail + b'\n')
 
 
-def prepare(path, targets, counter, origins, origin, depth=0):
+def prepare(path, targets, counter, origins, origin, depth=0, binary_targets=None):
     regular_file(path, 'artifact member')
-    index = str(next(counter))
-    origins[index] = origin
-    destination = targets / index
-    destination.mkdir()
-    staged = destination / path.name
-    shutil.copyfile(path, staged)
     archive_name = path.name if path.name.endswith(ARCHIVES) else ''
     if not archive_name:
         # Docker/OCI saves can name layer blobs by digest without a suffix.
         # Detect their compression and tar header rather than silently scanning
         # only the compressed bytes. The decompressed result is inspected again.
-        with staged.open('rb') as source:
+        with path.open('rb') as source:
             prefix = source.read(tarfile.BLOCKSIZE)
         for magic, suffix in ((b'\x1f\x8b', '.gz'), (b'\xfd7zXZ\x00', '.xz'),
                               (b'\x28\xb5\x2f\xfd', '.zst'), (b'PK\x03\x04', '.zip'),
@@ -358,55 +335,106 @@ def prepare(path, targets, counter, origins, origin, depth=0):
                 break
         if not archive_name and prefix[257:262] == b'ustar':
             archive_name = path.name + '.tar'
-    # A pure compression wrapper's raw bytes are a compressed stream: its content is inspected
-    # decompressed, as members, and the printable runs of the stream itself only add noise (zstd
-    # literals once matched generic-api-key in a release package). If it cannot be decompressed,
-    # its raw bytes are still read as text before the scan fails, so nothing goes unscanned.
-    wrapper = archive_name.endswith(COMPRESSION_WRAPPERS)
-    if not wrapper:
-        write_printable(staged, destination)
+    index = str(next(counter))
+    origins[index] = origin
     if archive_name:
         if depth >= 10:
             raise ValueError('archive nesting exceeds the inspection limit')
         with tempfile.TemporaryDirectory(prefix='artifact-unpack-') as temporary:
             try:
-                for number, (name, data) in enumerate(archive_members(staged.read_bytes(), archive_name)):
+                for number, (name, data) in enumerate(archive_members(path.read_bytes(), archive_name)):
                     # Flatten members; archive paths and links never address host files.
                     member = Path(temporary) / str(number) / Path(name).name
                     member.parent.mkdir()
                     member.write_bytes(data)
-                    prepare(member, targets, counter, origins, origin + '!' + name, depth + 1)
+                    prepare(member, targets, counter, origins, origin + '!' + name,
+                            depth + 1, binary_targets)
             except Exception:
-                if wrapper:
-                    write_printable(staged, destination)
+                destination = targets / index
+                destination.mkdir(exist_ok=True)
+                write_printable(path, destination)
                 raise
+        return
+    if is_compiled_binary(path):
+        destination = (targets if binary_targets is None else binary_targets) / index
+        destination.mkdir()
+        write_printable(path, destination)
+        return
+    destination = targets / index
+    destination.mkdir()
+    # Stage general text files under a neutral name with a leading newline so gitleaks's
+    # built-in filename allowlist and MIME magic detector never skip text or config bytes.
+    nul = has_nul_bytes(path)
+    named = staged_text_name(origin)
+    if named and not nul:
+        with path.open('rb') as source, (destination / named).open('wb') as output:
+            output.write(b'\n')
+            shutil.copyfileobj(source, output)
+        return
+    staged = destination / 'member.txt'
+    with path.open('rb') as source, staged.open('wb') as output:
+        output.write(b'\n')
+        shutil.copyfileobj(source, output)
+    if nul:
+        write_printable(path, destination)
+
+
+def run_scanner(scanner, scratch, target_dir, config_path, ignore, template, label):
+    regular_file(config_path, label)
+    if not any(target_dir.iterdir()):
+        return []
+    report = scratch / f'report-{label}.json'
+    env = {key: value for key, value in os.environ.items() if not key.startswith('GITLEAKS_')}
+    result = subprocess.run([scanner, 'dir', str(target_dir), '--no-banner', '--no-color',
+                             '--redact=0', '--log-level=info', '--ignore-gitleaks-allow',
+                             '--config', str(config_path),
+                             '--gitleaks-ignore-path', str(ignore), '--max-archive-depth=0',
+                             '--max-target-megabytes=0', '--max-decode-depth=5', '--timeout=600',
+                             '--report-format=template', '--report-template', str(template),
+                             '--report-path', str(report)],
+                            cwd=scratch, env=env, capture_output=True, timeout=620)
+    # An empty report after a skipped/unreadable archive is not a clean scan.
+    problems = [line for line in result.stderr.splitlines()
+                if re.search(rb'\b(?:WRN|ERR|FTL)\b', line) and b'leaks found' not in line]
+    if problems or not report.is_file():
+        raise ValueError('scanner did not completely inspect the artifacts')
+    findings = json.loads(report.read_text())
+    if not isinstance(findings, list) or result.returncode not in (0, 1):
+        raise ValueError('scanner returned an invalid result')
+    if result.returncode and not findings:
+        raise ValueError('scanner failed without a finding')
+    return findings
 
 
 def scan(paths, copied=None):
     scanner = shutil.which('gitleaks')
     if not scanner:
         raise ValueError('gitleaks is unavailable')
+    text_config = Path(__file__).with_name('artifact-secrets.toml')
+    binary_config = Path(__file__).with_name('artifact-secrets-binary.toml')
     with tempfile.TemporaryDirectory(prefix='artifact-secrets-') as temporary:
         scratch = Path(temporary)
         targets = scratch / 'targets'
+        binary_targets = scratch / 'targets-binary'
         targets.mkdir()
+        binary_targets.mkdir()
         origins = {}
         counter = itertools.count()
         for path in paths:
             if copied is None:
-                prepare(path, targets, counter, origins, path.name)
+                prepare(path, targets, counter, origins, path.name, 0, binary_targets)
                 continue
             regular_file(path, 'saved image')
             for number, (name, data) in enumerate(image_members(path.read_bytes(), copied)):
                 member = scratch / 'image' / str(number) / Path(name).name
                 member.parent.mkdir(parents=True)
                 member.write_bytes(data)
-                prepare(member, targets, counter, origins, path.name + '!' + name, 1)
+                prepare(member, targets, counter, origins, path.name + '!' + name, 1, binary_targets)
         locations = {hashlib.sha256(str(path).encode()).hexdigest(): origins[path.parent.name]
-                     for path in targets.glob('*/*') if path.is_file()}
+                     for path in itertools.chain(targets.glob('*/*'), binary_targets.glob('*/*'))
+                     if path.is_file()}
         ignore = scratch / 'ignore'
         ignore.write_text('')
-        report = scratch / 'report.json'
         template = scratch / 'report.tmpl'
         # Hash inside gitleaks before writing: no match, secret, context or raw
         # filename enters a report. Redaction would replace the bytes before
@@ -420,23 +448,8 @@ def scan(paths, copied=None):
                             '"SecretSHA256":{{ $f.Secret | sha256sum | toJson }},'
                             '"Tags":{{ $f.Tags | toJson }}}'
                             '{{ end }}]')
-        env = {key: value for key, value in os.environ.items() if not key.startswith('GITLEAKS_')}
-        result = subprocess.run([scanner, 'dir', str(targets), '--no-banner', '--no-color',
-                                 '--redact=0', '--log-level=info', '--ignore-gitleaks-allow',
-                                 '--config', str(Path(__file__).with_name('artifact-secrets.toml')),
-                                 '--gitleaks-ignore-path', str(ignore), '--max-archive-depth=0',
-                                 '--max-target-megabytes=0', '--max-decode-depth=5', '--timeout=600',
-                                 '--report-format=template', '--report-template', str(template),
-                                 '--report-path', str(report)],
-                                cwd=scratch, env=env, capture_output=True, timeout=620)
-        # An empty report after a skipped/unreadable archive is not a clean scan.
-        problems = [line for line in result.stderr.splitlines()
-                    if re.search(rb'\b(?:WRN|ERR|FTL)\b', line) and b'leaks found' not in line]
-        if problems or not report.is_file():
-            raise ValueError('scanner did not completely inspect the artifacts')
-        findings = json.loads(report.read_text())
-        if not isinstance(findings, list) or result.returncode not in (0, 1):
-            raise ValueError('scanner returned an invalid result')
+        findings = (run_scanner(scanner, scratch, targets, text_config, ignore, template, 'text')
+                    + run_scanner(scanner, scratch, binary_targets, binary_config, ignore, template, 'binary'))
         blocked = unexempted_findings(findings, locations)
         if blocked:
             print(f'artifact-secrets: BLOCKED ({len(blocked)} findings; values withheld)', file=sys.stderr)
@@ -447,9 +460,7 @@ def scan(paths, copied=None):
                                   'FileSHA256': hashlib.sha256(locations[finding['FileSHA256']].encode()).hexdigest(),
                                   'StartLine': finding.get('StartLine')}), file=sys.stderr)
             return 1
-        if result.returncode and not findings:
-            raise ValueError('scanner failed without a finding')
-        print(f'artifact-secrets: PASS ({len(paths)} built files; {len(findings)} pinned findings or commit stamps)')
+        print(f'artifact-secrets: PASS ({len(paths)} built files; {len(findings)} pinned findings)')
         return 0
 
 

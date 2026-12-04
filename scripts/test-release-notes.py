@@ -67,14 +67,20 @@ class ReleaseNotes(unittest.TestCase):
                                                     env=dict(os.environ, RUNNER_TEMP=tmp, RELEASE_TAG='1.10.1',
                                                              PATH=path_with_clock, TEST_TODAY='2026-10-05'))
                     self.assertEqual(after_midnight.returncode, 0, after_midnight.stderr)
-                    # Last, because the failed redirect truncates the notes file: a heading that kept
-                    # the cut date two days after it is refused.
-                    redated = subprocess.run(['bash', '-e', '-o', 'pipefail', '-c', command],
-                                             cwd=work, capture_output=True, text=True,
-                                             env=dict(os.environ, RUNNER_TEMP=tmp, RELEASE_TAG='1.10.1',
-                                                      PATH=path_with_clock, TEST_TODAY='2026-10-06'))
-                    self.assertNotEqual(redated.returncode, 0)
-                    self.assertIn('publication date', redated.stderr)
+                    # A release run two or more days after the cut date still publishes without a UTC cliff.
+                    later_days = subprocess.run(['bash', '-e', '-o', 'pipefail', '-c', command],
+                                                cwd=work, capture_output=True, text=True,
+                                                env=dict(os.environ, RUNNER_TEMP=tmp, RELEASE_TAG='1.10.1',
+                                                         PATH=path_with_clock, TEST_TODAY='2026-10-06'))
+                    self.assertEqual(later_days.returncode, 0, later_days.stderr)
+                    # Last, because the failed redirect truncates the notes file: a future-dated heading
+                    # after the publication date is refused.
+                    future = subprocess.run(['bash', '-e', '-o', 'pipefail', '-c', command],
+                                            cwd=work, capture_output=True, text=True,
+                                            env=dict(os.environ, RUNNER_TEMP=tmp, RELEASE_TAG='1.10.1',
+                                                     PATH=path_with_clock, TEST_TODAY='2026-10-03'))
+                    self.assertNotEqual(future.returncode, 0)
+                    self.assertIn('publication date', future.stderr)
                     if name == 'release.yml':
                         missing = subprocess.run(['bash', '-e', '-o', 'pipefail', '-c', command],
                                                  cwd=work, capture_output=True, text=True,
@@ -164,11 +170,10 @@ class ReleaseNotes(unittest.TestCase):
                 self.assertEqual(result.stdout, '')
                 self.assertIn('release notes:', result.stderr)
 
-    def test_a_dated_heading_must_carry_the_publication_date_or_the_day_before(self) -> None:
-        # The 1.0 heading keeps the cut date until the release; at the tag it is re-dated. A tag made late
-        # on the heading's day, and the release run it starts after midnight UTC, still publish.
+    def test_a_dated_heading_must_not_follow_the_publication_date(self) -> None:
+        # A section cut on or before the publication date publishes across midnight UTC without a 48-hour cliff.
         source = '## [1.10.1] - 2026-10-04\n\n### Changed\n\n- A change.\n'
-        for given in ('2026-10-04', '2026-10-05'):
+        for given in ('2026-10-04', '2026-10-05', '2026-10-06', '2026-11-04'):
             with self.subTest(given=given):
                 accepted = self.render(source, '1.10.1', '--publication-date', given)
                 self.assertEqual(accepted.returncode, 0, accepted.stderr)
@@ -178,9 +183,8 @@ class ReleaseNotes(unittest.TestCase):
             with self.subTest(heading=heading, given=given):
                 turned = self.render(source.replace('2026-10-04', heading), '1.10.1', '--publication-date', given)
                 self.assertEqual(turned.returncode, 0, turned.stderr)
-        # Two or more days old, or dated after the publication date: refused, naming the dates it accepts.
-        for given, day_before in (('2026-10-06', '2026-10-05'), ('2026-11-04', '2026-11-03'),
-                                  ('2026-10-03', '2026-10-02'), ('2025-10-05', '2025-10-04')):
+        # Dated after the publication date: refused.
+        for given in ('2026-10-03', '2025-10-05'):
             with self.subTest(given=given):
                 other = self.render(source, '1.10.1', '--publication-date', given)
                 self.assertEqual(other.returncode, 1, other.stderr)
@@ -188,7 +192,7 @@ class ReleaseNotes(unittest.TestCase):
                 self.assertIn('release notes:', other.stderr)
                 self.assertIn('publication date ' + given, other.stderr)
                 self.assertIn('2026-10-04', other.stderr)
-                self.assertIn(f'accepts a heading dated {given} or {day_before}', other.stderr)
+                self.assertIn('after the publication date', other.stderr)
         for bad in ('2026-10-4', '10/04/2026', '2026-02-30'):
             with self.subTest(bad=bad):
                 refused = self.render(source, '1.10.1', '--publication-date', bad)

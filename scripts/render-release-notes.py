@@ -4,7 +4,7 @@
 # Additional terms under AGPL-3.0-only section 7(a) disclaim warranty and limit liability: see DISCLAIMER.md at the repository root.
 """Render one dated CHANGELOG section for release bodies and web consumers."""
 import argparse
-from datetime import date, timedelta
+from datetime import date
 import json
 from pathlib import Path
 import re
@@ -207,10 +207,9 @@ def release_notes(source: str, tag: str, publication_date: str | None = None,
                   surface: str = 'full') -> dict[str, str]:
     """Keep the curated Markdown intact; never fall back to commit history.
 
-    Given a publication date, the section's heading must carry that date or the day before it
-    (UTC): a tag made late on the heading's day and the release run it starts after midnight still
-    publish, and a section cut on any earlier day is re-dated before the tag. A heading dated after
-    the publication date is refused.
+    Given a publication date, the section's heading must not be dated after it (UTC): a section
+    cut on an earlier day still publishes when a release crosses midnight UTC, while a heading
+    dated after the publication date is refused.
     """
     if surface != 'full' and surface not in SURFACE_LIMITS:
         raise ValueError(f'unknown release notes surface {surface!r}')
@@ -242,10 +241,9 @@ def release_notes(source: str, tag: str, publication_date: str | None = None,
         heading = re.fullmatch(r'## \[([^\]]+)\] - (\d{4}-\d{2}-\d{2})\s*', lines[start])
         if heading and heading[1] == tag:
             dated = date.fromisoformat(heading[2])
-            if published is not None and dated not in (published, published - timedelta(days=1)):
-                raise ValueError(f'the [{tag}] heading is dated {heading[2]} but the publication date {publication_date} '
-                                 f'accepts a heading dated {publication_date} or {published - timedelta(days=1)} '
-                                 f'(the tag day or the day before, UTC): change the heading to ## [{tag}] - {publication_date}')
+            if published is not None and dated > published:
+                raise ValueError(f'the [{tag}] heading is dated {heading[2]}, after the publication date '
+                                 f'{publication_date} (UTC): change the heading to ## [{tag}] - {publication_date}')
             end = headings[position + 1] if position + 1 < len(headings) else len(lines)
             if not ''.join(lines[start + 1:end]).strip():
                 raise ValueError(f'empty CHANGELOG section for {tag}')
